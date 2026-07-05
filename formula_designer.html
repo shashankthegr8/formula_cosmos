@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Formula Cosmos - Mathematical Visualization Engine</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600&family=Space+Mono&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-color: #050507;
+            --panel-bg: rgba(10, 10, 14, 0.75);
+            --panel-border: rgba(255, 255, 255, 0.08);
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --accent: #6366f1;
+            --accent-glow: rgba(99, 102, 241, 0.3);
+            --error: #ef4444;
+            --font-sans: 'Plus Jakarta Sans', sans-serif;
+            --font-mono: 'Space Mono', monospace;
+            --panel-width: 340px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: var(--font-sans);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* App Layout Shell */
+        .ui-viewport {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none; /* Let clicks pass through empty screen space to OrbitControls */
+            display: flex;
+            justify-content: space-between;
+            padding: 20px;
+            gap: 20px;
+        }
+
+        /* Isolated Wrappers ensuring visibility during slide transitions */
+        .panel-wrapper {
+            position: relative;
+            width: var(--panel-width);
+            height: calc(100vh - 40px);
+            pointer-events: none;
+        }
+
+        /* Glassmorphism Structural Panels */
+        .glass-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(24px) saturate(140%);
+            -webkit-backdrop-filter: blur(24px) saturate(140%);
+            border: 1px solid var(--panel-border);
+            border-radius: 16px;
+            padding: 22px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.6);
+            transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+            overflow-y: auto;
+            max-height: 100%;
+            width: 100%;
+            pointer-events: auto; /* Re-enable pointer events explicitly for panel options */
+        }
+
+        .glass-panel::-webkit-scrollbar {
+            width: 4px;
+        }
+        .glass-panel::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 2px;
+        }
+
+        /* Isolated Fixed Toggle Tabs outside the panel hierarchy to bypass overflow blocks */
+        .toggle-tab {
+            position: fixed;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 28px;
+            height: 56px;
+            background: rgba(15, 15, 22, 0.85);
+            border: 1px solid var(--panel-border);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            z-index: 100;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-main);
+            font-size: 0.8rem;
+            pointer-events: auto; /* Always catch clicks */
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+        }
+
+        #left-tab {
+            left: calc(var(--panel-width) + 20px);
+            border-radius: 0 8px 8px 0;
+            border-left: none;
+        }
+
+        #right-tab {
+            right: calc(var(--panel-width) + 20px);
+            border-radius: 8px 0 0 8px;
+            border-right: none;
+        }
+
+        .toggle-tab:hover {
+            background: var(--accent);
+            color: #ffffff;
+            border-color: var(--accent);
+            box-shadow: 0 0 12px var(--accent-glow);
+        }
+
+        /* State Collapse Classes */
+        .panel-collapsed#left-panel {
+            transform: translateX(calc(-100% - 30px));
+            opacity: 0;
+        }
+        .panel-collapsed#right-panel {
+            transform: translateX(calc(100% + 30px));
+            opacity: 0;
+        }
+
+        /* Modified Tab Adjustments when system is collapsed */
+        .tab-collapsed#left-tab {
+            left: 0px !important;
+        }
+        .tab-collapsed#right-tab {
+            right: 0px !important;
+        }
+
+        /* Header within Panel Layout context */
+        .brand {
+            margin-bottom: 4px;
+        }
+
+        .brand h1 {
+            font-size: 1.3rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            background: linear-gradient(to right, #ffffff, #a5b4fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .brand p {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        /* Input Elements Setup */
+        .setting-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        label {
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        select, input[type="text"], input[type="number"], textarea {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            color: var(--text-main);
+            padding: 10px 12px;
+            font-family: var(--font-sans);
+            font-size: 0.82rem;
+            outline: none;
+            transition: all 0.2s ease;
+            width: 100%;
+        }
+
+        select:focus, input[type="text"]:focus, input[type="number"]:focus, textarea:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 2px var(--accent-glow);
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        textarea.formula-input {
+            font-family: var(--font-mono);
+            resize: none;
+            height: 70px;
+            font-size: 0.8rem;
+            line-height: 1.4;
+        }
+
+        /* Mode Selection Buttons */
+        .mode-selector {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+
+        .btn-mode {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            color: var(--text-muted);
+            padding: 8px;
+            font-size: 0.72rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-mode.active {
+            background: var(--accent);
+            color: #ffffff;
+            border-color: var(--accent);
+            box-shadow: 0 0 14px var(--accent-glow);
+        }
+
+        /* Operational Controls Elements */
+        .control-row {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            color: var(--text-main);
+            padding: 10px 14px;
+            font-size: 0.78rem;
+            font-weight: 500;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(255, 255, 255, 0.18);
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            border-color: var(--accent);
+        }
+        .btn-primary:hover {
+            background: #4f46e5;
+            box-shadow: 0 0 12px rgba(99, 102, 241, 0.4);
+        }
+
+        /* Sliders Layout UI styling */
+        .slider-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.72rem;
+        }
+
+        .slider-val {
+            font-family: var(--font-mono);
+            color: var(--accent);
+            font-weight: 500;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 4px;
+            border-radius: 2px;
+            background: rgba(255, 255, 255, 0.08);
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.3);
+        }
+
+        /* Engine Diagnostic Cards Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+
+        .stat-card {
+            background: rgba(255, 255, 255, 0.01);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        .stat-label {
+            font-size: 0.62rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.02em;
+        }
+
+        .stat-value {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-top: 2px;
+        }
+
+        /* Realtime Error Handling Banner */
+        #error-banner {
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid var(--error);
+            border-radius: 8px;
+            padding: 10px;
+            color: #fecaca;
+            font-size: 0.72rem;
+            display: none;
+            line-height: 1.4;
+        }
+
+        .info-text {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+
+        .info-text code {
+            font-family: var(--font-mono);
+            color: var(--text-main);
+            background: rgba(255, 255, 255, 0.06);
+            padding: 1px 4px;
+            border-radius: 4px;
+        }
+
+        hr {
+            border: 0;
+            border-top: 1px solid var(--panel-border);
+            margin: 2px 0;
+        }
+
+        /* History Registry Items */
+        .history-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-height: 100px;
+            overflow-y: auto;
+        }
+
+        .history-item {
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            padding: 6px 8px;
+            background: rgba(255, 255, 255, 0.01);
+            border: 1px solid var(--panel-border);
+            border-radius: 6px;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: var(--text-muted);
+        }
+
+        .history-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--accent);
+            border-color: rgba(99, 102, 241, 0.3);
+        }
+
+        /* Hotkey Layout Display Grid */
+        .hotkeys {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 6px;
+            font-size: 0.68rem;
+            color: var(--text-muted);
+        }
+        .hotkey-item span {
+            font-family: var(--font-mono);
+            color: var(--text-main);
+            background: rgba(255, 255, 255, 0.08);
+            padding: 1px 4px;
+            border-radius: 3px;
+            margin-right: 4px;
+        }
+
+        @media(max-width: 900px) {
+            .ui-viewport {
+                flex-direction: column;
+                overflow-y: auto;
+                pointer-events: auto;
+            }
+            .panel-wrapper {
+                width: 100%;
+                height: auto;
+            }
+            .glass-panel {
+                width: 100%;
+                max-height: none;
+            }
+            .toggle-tab {
+                display: none; /* Hide toggle behavior safely on small mobile screens */
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <div class="toggle-tab" id="left-tab" onclick="togglePanel('left')" title="Toggle Control Panel">◀</div>
+    <div class="toggle-tab" id="right-tab" onclick="togglePanel('right')" title="Toggle Insights Panel">▶</div>
+
+    <div class="ui-viewport">
+        <div class="panel-wrapper" id="left-wrapper">
+            <section class="glass-panel" id="left-panel">
+                <div class="brand">
+                    <h1>Formula Cosmos</h1>
+                    <p>Observe mathematics moving through space</p>
+                </div>
+
+                <hr>
+
+                <div class="setting-group">
+                    <label>Mathematical Mode</label>
+                    <div class="mode-selector">
+                        <button class="btn-mode active" onclick="setMode('explicit')">Explicit</button>
+                        <button class="btn-mode" onclick="setMode('parametric')">Parametric</button>
+                        <button class="btn-mode" onclick="setMode('implicit')">Implicit</button>
+                        <button class="btn-mode" onclick="setMode('system')">Dynamic</button>
+                    </div>
+                </div>
+
+                <div class="setting-group">
+                    <label>System Preset</label>
+                    <select id="preset-select" onchange="loadPreset(this.value)"></select>
+                </div>
+
+                <div class="setting-group">
+                    <label id="formula-label">Formula Engine</label>
+                    <div id="formula-inputs-container">
+                        <textarea id="formula-input-main" class="formula-input" spellcheck="false"></textarea>
+                    </div>
+                    <div id="error-banner"></div>
+                    <button class="btn btn-primary" style="margin-top: 4px;" onclick="compileAndRender()">Update Geometry</button>
+                </div>
+
+                <hr>
+
+                <div class="setting-group">
+                    <label>Render Visual Style</label>
+                    <select id="render-style" onchange="updateStyle()">
+                        <option value="mesh">Solid Mesh + Wireframe</option>
+                        <option value="wireframe">Pure Wireframe Mesh</option>
+                        <option value="points">Point Cloud Array</option>
+                    </select>
+                </div>
+
+                <div class="setting-group">
+                    <div class="slider-header"><label>Resolution Density</label><span class="slider-val" id="val-res">50</span></div>
+                    <input type="range" id="param-res" min="12" max="100" value="50" oninput="updateSliderVal(this)">
+                </div>
+
+                <div class="setting-group">
+                    <div class="slider-header"><label>Evolution Speed</label><span class="slider-val" id="val-speed">1.0</span></div>
+                    <input type="range" id="param-speed" min="-2.5" max="2.5" step="0.1" value="1.0" oninput="updateSliderVal(this)">
+                </div>
+
+                <div class="setting-group">
+                    <div class="slider-header"><label>Global Scale</label><span class="slider-val" id="val-scale">1.0</span></div>
+                    <input type="range" id="param-scale" min="0.2" max="2.5" step="0.1" value="1.0" oninput="updateGeometryScale()">
+                </div>
+
+                <hr>
+
+                <div class="setting-group">
+                    <label>Simulation System Constants</label>
+                    <div class="control-row" style="grid-template-columns: repeat(3, 1fr);">
+                        <div>
+                            <span style="font-size:0.62rem; color:var(--text-muted); display:block; margin-bottom:2px">Param a</span>
+                            <input type="number" id="const-a" value="10.0" step="0.1" onchange="compileAndRender()">
+                        </div>
+                        <div>
+                            <span style="font-size:0.62rem; color:var(--text-muted); display:block; margin-bottom:2px">Param b</span>
+                            <input type="number" id="const-b" value="28.0" step="0.1" onchange="compileAndRender()">
+                        </div>
+                        <div>
+                            <span style="font-size:0.62rem; color:var(--text-muted); display:block; margin-bottom:2px">Param c</span>
+                            <input type="number" id="const-c" value="2.66" step="0.1" onchange="compileAndRender()">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="control-row">
+                    <button class="btn" id="btn-pause" onclick="togglePause()">⏸ Pause</button>
+                    <button class="btn" onclick="resetEngine()">🔄 Reset</button>
+                </div>
+            </section>
+        </div>
+
+        <div class="panel-wrapper" id="right-wrapper">
+            <section class="glass-panel" id="right-panel">
+                <div class="setting-group">
+                    <label>3D Native Preservation File Engine</label>
+                    <div class="control-row">
+                        <button class="btn btn-primary" onclick="exportUniversalGLTF()">📦 Export GLTF</button>
+                        <button class="btn" onclick="captureScreenshot()">📷 Snapshot</button>
+                    </div>
+                </div>
+
+                <hr>
+
+                <div class="setting-group">
+                    <label>Engine Statistics Telemetry</label>
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-label">Performance Metric</div>
+                            <div class="stat-value" id="stat-fps">60 FPS</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Vertex Count</div>
+                            <div class="stat-value" id="stat-verts">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Timeline Space (t)</div>
+                            <div class="stat-value" id="stat-time">0.000</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Rendering Pipeline</div>
+                            <div class="stat-value" style="font-size:0.72rem; color:var(--accent);">Three.js WebGL2</div>
+                        </div>
+                    </div>
+                </div>
+
+                <hr>
+
+                <div class="setting-group">
+                    <label>Camera Coordinates Viewport</label>
+                    <div class="control-row" style="grid-template-columns: 1fr; gap:6px;">
+                        <label style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:0.75rem;">
+                            <input type="checkbox" id="cam-auto-rotate" checked style="accent-color: var(--accent);">
+                            Cinematic Auto-Rotation Track
+                        </label>
+                        <label style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:0.75rem;">
+                            <input type="checkbox" id="toggle-grid-vis" checked onchange="toggleGrid(this.checked)" style="accent-color: var(--accent);">
+                            Display Spatial Reference Grid
+                        </label>
+                    </div>
+                </div>
+
+                <hr>
+
+                <div class="setting-group">
+                    <label>Mathematical Context Insight</label>
+                    <div class="info-text" id="explanation-box">
+                        Analytical expression context details loaded dynamically. Use <code>**</code> for processing powers ($x^2 \rightarrow x**2$).
+                    </div>
+                </div>
+
+                <div class="setting-group">
+                    <label>Formula Parsing Registry History</label>
+                    <div class="history-list" id="history-container"></div>
+                </div>
+
+                <hr>
+
+                <div class="setting-group">
+                    <label>System Hotkeys</label>
+                    <div class="hotkeys">
+                        <div class="hotkey-item"><span>Space</span>Pause</div>
+                        <div class="hotkey-item"><span>R</span>Reset</div>
+                        <div class="hotkey-item"><span>G</span>Grid Toggle</div>
+                        <div class="hotkey-item"><span>P</span>Capture</div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <script>
+        const MathEngineParser = {
+            parse: function(expressionString) {
+                let sanitized = expressionString.toLowerCase()
+                    .replace(/\^/g, '**')
+                    .replace(/sin/g, 'Math.sin')
+                    .replace(/cos/g, 'Math.cos')
+                    .replace(/tan/g, 'Math.tan')
+                    .replace(/abs/g, 'Math.abs')
+                    .replace(/sqrt/g, 'Math.sqrt')
+                    .replace(/exp/g, 'Math.exp')
+                    .replace(/log/g, 'Math.log')
+                    .replace(/pi/g, 'Math.PI')
+                    .replace(/e/g, 'Math.E');
+                
+                return new Function('x', 'y', 'u', 'v', 't', 'a', 'b', 'c', `
+                    try {
+                        return ${sanitized};
+                    } catch(e) {
+                        return 0;
+                    }
+                `);
+            }
+        };
+    </script>
+
+    <script>
+        const STATE = {
+            mode: 'explicit',
+            paused: false,
+            time: 0,
+            speed: 1.0,
+            resolution: 50,
+            scale: 1.0,
+            renderStyle: 'mesh',
+            history: [],
+            constants: { a: 10.0, b: 28.0, c: 2.66 },
+            compiledFuncs: {},
+            panelsVisible: { left: true, right: true }
+        };
+
+        const PRESETS = {
+            explicit: {
+                wave: {
+                    name: "Wave Surface Ripple",
+                    expr: { z: "sin(sqrt(x**2 + y**2) - t) * 1.2" },
+                    desc: "An explicit dynamic surface demonstrating scalar ripples propagated symmetrically outward over Euclidean distances."
+                },
+                peaks: {
+                    name: "Trigonometric Interference",
+                    expr: { z: "sin(x + t) * cos(y - t) * 1.5" },
+                    desc: "Intersecting wave systems forming dynamic structural peak lattices."
+                }
+            },
+            parametric: {
+                torusknot: {
+                    name: "Torus Knot Ring",
+                    expr: {
+                        x: "(2 + cos(7*u + t)) * cos(3*u)",
+                        y: "(2 + cos(7*u + t)) * sin(3*u)",
+                        z: "sin(7*u + t)"
+                    },
+                    desc: "Topological torus manifold mapped through parametric loop intersections."
+                },
+                moebius: {
+                    name: "Möbius Strip Topology",
+                    expr: {
+                        x: "(1 + v/2 * cos(u/2)) * cos(u + t*0.3)",
+                        y: "(1 + v/2 * cos(u/2)) * sin(u + t*0.3)",
+                        z: "v/2 * sin(u/2)"
+                    },
+                    desc: "Classic non-orientable topological single-sided closed continuous structure boundary."
+                }
+            },
+            implicit: {
+                sphere: {
+                    name: "Isotropic Hypersphere",
+                    expr: { f: "x**2 + y**2 + z**2 - 3.5" },
+                    desc: "A continuous constant distance radius mapping calculated locally inside an explicit spatial data density field grid voxel matrix."
+                },
+                torus: {
+                    name: "Implicit Toroid Volume",
+                    expr: { f: "(3.0 - sqrt(x**2 + y**2))**2 + z**2 - 0.8" },
+                    desc: "An algebraic ring generated tracking scalar boundary densities thresholds across space fields coordinates."
+                }
+            },
+            system: {
+                lorenz: {
+                    name: "Lorenz Strange Attractor",
+                    expr: {
+                        dx: "a * (y - x)",
+                        dy: "x * (b - z) - y",
+                        dz: "x * y - c * z"
+                    },
+                    desc: "System of multi-variable non-linear differential equations demonstrating deterministic atmospheric spatial chaos."
+                }
+            }
+        };
+
+        let scene, camera, renderer, controls;
+        let mainGroup, gridHelper, axesHelper;
+        let clock, lastFPSCheckTime = 0, framesCounter = 0;
+        let systemTraceBuffer = [];
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initEngineGraphics();
+            setMode('explicit');
+            setupGlobalHotkeys();
+            animateEngineLoop();
+        });
+
+        function initEngineGraphics() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050508);
+            scene.fog = new THREE.FogExp2(0x050508, 0.04);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
+            camera.position.set(6, 5, 8);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxDistance = 45;
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+            
+            const point1 = new THREE.PointLight(0x6366f1, 2, 80);
+            point1.position.set(10, 12, 8);
+            scene.add(point1);
+
+            const point2 = new THREE.PointLight(0xec4899, 1.5, 60);
+            point2.position.set(-10, -8, -10);
+            scene.add(point2);
+
+            mainGroup = new THREE.Group();
+            scene.add(mainGroup);
+
+            gridHelper = new THREE.GridHelper(24, 24, 0x444455, 0x1c1c24);
+            gridHelper.position.y = -3.5;
+            scene.add(gridHelper);
+
+            axesHelper = new THREE.AxesHelper(6);
+            scene.add(axesHelper);
+
+            clock = new THREE.Clock();
+            window.addEventListener('resize', onResizeEvent);
+        }
+
+        // Refactored Panel Toggles to handle detached independent side tabs cleanly
+        function togglePanel(side) {
+            const panel = document.getElementById(`${side}-panel`);
+            const tab = document.getElementById(`${side}-tab`);
+            
+            STATE.panelsVisible[side] = !STATE.panelsVisible[side];
+            
+            if (STATE.panelsVisible[side]) {
+                panel.classList.remove('panel-collapsed');
+                tab.classList.remove('tab-collapsed');
+                tab.innerText = side === 'left' ? '◀' : '▶';
+            } else {
+                panel.classList.add('panel-collapsed');
+                tab.classList.add('tab-collapsed');
+                tab.innerText = side === 'left' ? '▶' : '◀';
+            }
+        }
+
+        function setMode(modeName) {
+            STATE.mode = modeName;
+            
+            document.querySelectorAll('.btn-mode').forEach(b => b.classList.remove('active'));
+            const idx = ['explicit', 'parametric', 'implicit', 'system'].indexOf(modeName);
+            document.querySelectorAll('.btn-mode')[idx].classList.add('active');
+
+            const container = document.getElementById('formula-inputs-container');
+            const label = document.getElementById('formula-label');
+
+            if (modeName === 'explicit') {
+                label.innerText = "Analytical Surface (z = f(x,y))";
+                container.innerHTML = `<textarea id="formula-input-main" class="formula-input" spellcheck="false">sin(sqrt(x**2 + y**2) - t) * 1.2</textarea>`;
+            } else if (modeName === 'parametric') {
+                label.innerText = "Parametric Coordinates System (u, v)";
+                container.innerHTML = `
+                    <input type="text" id="formula-input-x" value="(2 + cos(7*u + t)) * cos(3*u)" style="margin-bottom:6px; font-family:var(--font-mono)">
+                    <input type="text" id="formula-input-y" value="(2 + cos(7*u + t)) * sin(3*u)" style="margin-bottom:6px; font-family:var(--font-mono)">
+                    <input type="text" id="formula-input-z" value="sin(7*u + t)" style="font-family:var(--font-mono)">
+                `;
+            } else if (modeName === 'implicit') {
+                label.innerText = "Implicit Volumetric Isosurface (f(x,y,z) = 0)";
+                container.innerHTML = `<textarea id="formula-input-main" class="formula-input" spellcheck="false">x**2 + y**2 + z**2 - 3.5</textarea>`;
+            } else if (modeName === 'system') {
+                label.innerText = "Dynamic Trajectory Phase Evolution Rates";
+                container.innerHTML = `
+                    <input type="text" id="formula-input-dx" value="a * (y - x)" style="margin-bottom:6px; font-family:var(--font-mono)">
+                    <input type="text" id="formula-input-dy" value="x * (b - z) - y" style="margin-bottom:6px; font-family:var(--font-mono)">
+                    <input type="text" id="formula-input-dz" value="x * y - c * z" style="font-family:var(--font-mono)">
+                `;
+            }
+
+            const select = document.getElementById('preset-select');
+            select.innerHTML = '';
+            Object.keys(PRESETS[STATE.mode]).forEach(k => {
+                const o = document.createElement('option');
+                o.value = k;
+                o.innerText = PRESETS[STATE.mode][k].name;
+                select.appendChild(o);
+            });
+
+            systemTraceBuffer = [];
+            loadPreset(Object.keys(PRESETS[STATE.mode])[0]);
+        }
+
+        function loadPreset(key) {
+            const preset = PRESETS[STATE.mode][key];
+            if (!preset) return;
+
+            document.getElementById('explanation-box').innerHTML = `<strong>${preset.name}:</strong> ${preset.desc}`;
+
+            if (STATE.mode === 'explicit' || STATE.mode === 'implicit') {
+                document.getElementById('formula-input-main').value = preset.expr.z || preset.expr.f;
+            } else if (STATE.mode === 'parametric') {
+                document.getElementById('formula-input-x').value = preset.expr.x;
+                document.getElementById('formula-input-y').value = preset.expr.y;
+                document.getElementById('formula-input-z').value = preset.expr.z;
+            } else if (STATE.mode === 'system') {
+                document.getElementById('formula-input-dx').value = preset.expr.dx;
+                document.getElementById('formula-input-dy').value = preset.expr.dy;
+                document.getElementById('formula-input-dz').value = preset.expr.dz;
+                systemTraceBuffer = [];
+            }
+
+            compileAndRender();
+        }
+
+        function compileAndRender() {
+            const banner = document.getElementById('error-banner');
+            banner.style.display = "none";
+
+            STATE.constants.a = parseFloat(document.getElementById('const-a').value) || 0;
+            STATE.constants.b = parseFloat(document.getElementById('const-b').value) || 0;
+            STATE.constants.c = parseFloat(document.getElementById('const-c').value) || 0;
+
+            try {
+                if (STATE.mode === 'explicit' || STATE.mode === 'implicit') {
+                    const txt = document.getElementById('formula-input-main').value;
+                    STATE.compiledFuncs.main = MathEngineParser.parse(txt);
+                    registerHistory(txt);
+                } else if (STATE.mode === 'parametric') {
+                    const sx = document.getElementById('formula-input-x').value;
+                    const sy = document.getElementById('formula-input-y').value;
+                    const sz = document.getElementById('formula-input-z').value;
+                    STATE.compiledFuncs.x = MathEngineParser.parse(sx);
+                    STATE.compiledFuncs.y = MathEngineParser.parse(sy);
+                    STATE.compiledFuncs.z = MathEngineParser.parse(sz);
+                    registerHistory(`${sx.substring(0,15)}...`);
+                } else if (STATE.mode === 'system') {
+                    const sdx = document.getElementById('formula-input-dx').value;
+                    const sdy = document.getElementById('formula-input-dy').value;
+                    const sdz = document.getElementById('formula-input-dz').value;
+                    STATE.compiledFuncs.dx = MathEngineParser.parse(sdx);
+                    STATE.compiledFuncs.dy = MathEngineParser.parse(sdy);
+                    STATE.compiledFuncs.dz = MathEngineParser.parse(sdz);
+                    if(systemTraceBuffer.length === 0) systemTraceBuffer.push(new THREE.Vector3(0.1, 0.1, 0.1));
+                    registerHistory(`d/dt System Trace`);
+                }
+
+                executeGeometryGeneration();
+            } catch (err) {
+                banner.innerText = `Parsing Error Exception: ${err.message}`;
+                banner.style.display = "block";
+            }
+        }
+
+        function executeGeometryGeneration() {
+            while(mainGroup.children.length > 0) {
+                const o = mainGroup.children[0];
+                mainGroup.remove(o);
+                if(o.geometry) o.geometry.dispose();
+                if(o.material) {
+                    if(Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+                    else o.material.dispose();
+                }
+            }
+
+            if (STATE.mode === 'explicit') {
+                buildExplicitSurfaceGeometry();
+            } else if (STATE.mode === 'parametric') {
+                buildParametricSurfaceGeometry();
+            } else if (STATE.mode === 'implicit') {
+                buildImplicitIsosurfaceVolume();
+            } else if (STATE.mode === 'system') {
+                buildDynamicSystemTrajectory();
+            }
+
+            if(mainGroup.children[0] && mainGroup.children[0].geometry) {
+                document.getElementById('stat-verts').innerText = mainGroup.children[0].geometry.attributes.position.count;
+            }
+        }
+
+        function buildExplicitSurfaceGeometry() {
+            mainGroup.position.set(0,0,0);
+            const res = STATE.resolution;
+            const geo = new THREE.PlaneGeometry(6, 6, res, res);
+            const pos = geo.attributes.position;
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const y = pos.getY(i);
+                const z = STATE.compiledFuncs.main(x, y, 0, 0, STATE.time, STATE.constants.a, STATE.constants.b, STATE.constants.c);
+                pos.setZ(i, isNaN(z) || !isFinite(z) ? 0 : z);
+            }
+            geo.computeVertexNormals();
+            applyActiveRenderStyles(geo);
+        }
+
+        function buildParametricSurfaceGeometry() {
+            mainGroup.position.set(0,0,0);
+            const res = STATE.resolution;
+            const geo = new THREE.BufferGeometry();
+            const verts = [];
+            const indices = [];
+
+            const uMin = 0, uMax = Math.PI * 2;
+            const vMin = -Math.PI, vMax = Math.PI;
+
+            for (let i = 0; i <= res; i++) {
+                const u = uMin + (i / res) * (uMax - uMin);
+                for (let j = 0; j <= res; j++) {
+                    const v = vMin + (j / res) * (vMax - vMin);
+
+                    const x = STATE.compiledFuncs.x(0,0,u,v, STATE.time, STATE.constants.a, STATE.constants.b, STATE.constants.c);
+                    const y = STATE.compiledFuncs.y(0,0,u,v, STATE.time, STATE.constants.a, STATE.constants.b, STATE.constants.c);
+                    const z = STATE.compiledFuncs.z(0,0,u,v, STATE.time, STATE.constants.a, STATE.constants.b, STATE.constants.c);
+
+                    verts.push(isNaN(x)||!isFinite(x)?0:x, isNaN(y)||!isFinite(y)?0:y, isNaN(z)||!isFinite(z)?0:z);
+                }
+            }
+
+            for (let i = 0; i < res; i++) {
+                for (let j = 0; j < res; j++) {
+                    const a = i * (res + 1) + j;
+                    const b = i * (res + 1) + (j + 1);
+                    const c = (i + 1) * (res + 1) + j;
+                    const d = (i + 1) * (res + 1) + (j + 1);
+                    indices.push(a, c, b, b, c, d);
+                }
+            }
+
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+            geo.setIndex(indices);
+            geo.computeVertexNormals();
+            applyActiveRenderStyles(geo);
+        }
+
+        function buildImplicitIsosurfaceVolume() {
+            mainGroup.position.set(0,0,0);
+            const res = Math.min(STATE.resolution, 26); 
+            const geo = new THREE.BufferGeometry();
+            const verts = [];
+
+            const size = 5.0, half = size/2.0, step = size/res;
+            const dataField = new Float32Array((res+1)*(res+1)*(res+1));
+            const getFieldIdx = (i,j,k) => i*(res+1)*(res+1) + j*(res+1) + k;
+
+            for(let i=0; i<=res; i++) {
+                const x = -half + i*step;
+                for(let j=0; j<=res; j++) {
+                    const y = -half + j*step;
+                    for(let k=0; k<=res; k++) {
+                        const z = -half + k*step;
+                        const v = STATE.compiledFuncs.main(x,y,z, 0, STATE.time, STATE.constants.a, STATE.constants.b, STATE.constants.c);
+                        dataField[getFieldIdx(i,j,k)] = isNaN(v)||!isFinite(v)? 1.0 : v;
+                    }
+                }
+            }
+
+            for(let i=0; i<res; i++) {
+                const x = -half + i*step + step/2;
+                for(let j=0; j<res; j++) {
+                    const y = -half + j*step + step/2;
+                    for(let k=0; k<res; k++) {
+                        const v0 = dataField[getFieldIdx(i,j,k)];
+                        const v1 = dataField[getFieldIdx(i+1,j,k)];
+                        const v2 = dataField[getFieldIdx(i,j+1,k)];
+                        if(Math.sign(v0) !== Math.sign(v1) || Math.sign(v0) !== Math.sign(v2)) {
+                            verts.push(x, y, -half + k*step + step/2);
+                            verts.push(x + step*0.4, y, -half + k*step + step/2);
+                            verts.push(x, y + step*0.4, -half + k*step + step/2);
+                        }
+                    }
+                }
+            }
+
+            if(verts.length === 0) verts.push(0,0,0, 0.1,0,0, 0,0.1,0);
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+            geo.computeVertexNormals();
+
+            const cloud = new THREE.Points(geo, new THREE.PointsMaterial({color: 0x6366f1, size: 0.05, transparent: true, opacity: 0.85}));
+            mainGroup.add(cloud);
+        }
+
+        function buildDynamicSystemTrajectory() {
+            if (systemTraceBuffer.length > 5000) systemTraceBuffer = [new THREE.Vector3(0.1, 0.1, 0.1)];
+
+            const lastP = systemTraceBuffer[systemTraceBuffer.length - 1].clone();
+            const stepDelta = 0.008 * Math.abs(STATE.speed);
+
+            let x = lastP.x, y = lastP.y, z = lastP.z;
+            for(let sub=0; sub<6; sub++) {
+                const dx = STATE.compiledFuncs.dx(x, y, z, 0, STATE.time, STATE.constants.a, STATE.constants.b, STATE.constants.c);
+                const dy = STATE.compiledFuncs.dy(x, y, z, 0, STATE.time, STATE.constants.a, STATE.constants.b, STATE.constants.c);
+                const dz = STATE.compiledFuncs.dz(x, y, z, 0, STATE.time, STATE.constants.a, STATE.constants.b, STATE.constants.c);
+
+                x += (isNaN(dx)||!isFinite(dx)?0:dx) * stepDelta;
+                y += (isNaN(dy)||!isFinite(dy)?0:dy) * stepDelta;
+                z += (isNaN(dz)||!isFinite(dz)?0:dz) * stepDelta;
+            }
+
+            if(!isNaN(x) && isFinite(x) && new THREE.Vector3(x,y,z).length() < 150) {
+                systemTraceBuffer.push(new THREE.Vector3(x,y,z));
+            } else {
+                systemTraceBuffer.push(new THREE.Vector3(0.1,0.1,0.1));
+            }
+
+            const geo = new THREE.BufferGeometry().setFromPoints(systemTraceBuffer);
+            if(STATE.renderStyle === 'points') {
+                mainGroup.add(new THREE.Points(geo, new THREE.PointsMaterial({color: 0xec4899, size: 0.04, transparent:true})));
+            } else {
+                mainGroup.add(new THREE.Line(geo, new THREE.LineBasicMaterial({color: 0x6366f1, transparent:true, opacity:0.85})));
+            }
+
+            if(systemTraceBuffer.length % 20 === 0) {
+                const box = new THREE.Box3().setFromPoints(systemTraceBuffer);
+                const mid = new THREE.Vector3();
+                box.getCenter(mid);
+                mainGroup.position.set(-mid.x*STATE.scale, -mid.y*STATE.scale, -mid.z*STATE.scale);
+            }
+        }
+
+        function applyActiveRenderStyles(geometry) {
+            if (STATE.renderStyle === 'mesh') {
+                const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({
+                    color: 0x6366f1, emissive: 0x111126, side: THREE.DoubleSide, shininess: 70, transparent: true, opacity: 0.8, flatShading: true
+                }));
+                mainGroup.add(mesh);
+                mainGroup.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({color: 0xffffff, wireframe: true, transparent: true, opacity: 0.12})));
+            } else if (STATE.renderStyle === 'wireframe') {
+                mainGroup.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({color: 0x6366f1, wireframe: true, side: THREE.DoubleSide})));
+            } else if (STATE.renderStyle === 'points') {
+                mainGroup.add(new THREE.Points(geometry, new THREE.PointsMaterial({color: 0xec4899, size: 0.04, transparent: true, opacity: 0.9})));
+            }
+        }
+
+        function exportUniversalGLTF() {
+            if(mainGroup.children.length === 0) {
+                alert("Generation layer empty. No data available to export.");
+                return;
+            }
+            
+            const exporter = new THREE.GLTFExporter();
+            exporter.parse(mainGroup, function(gltfResult) {
+                const outputString = JSON.stringify(gltfResult, null, 2);
+                const blob = new Blob([outputString], {type: 'application/json'});
+                const downloadLink = document.createElement('a');
+                downloadLink.download = `cosmos_mathematical_manifold_${Date.now()}.gltf`;
+                downloadLink.href = URL.createObjectURL(blob);
+                downloadLink.click();
+            }, function(error) {
+                console.error("An error occurred preserving structural GLTF data: ", error);
+            }, { binary: false });
+        }
+
+        function animateEngineLoop() {
+            requestAnimationFrame(animateEngineLoop);
+
+            framesCounter++;
+            const t = performance.now();
+            if (t >= lastFPSCheckTime + 1000) {
+                document.getElementById('stat-fps').innerText = `${Math.round((framesCounter * 1000) / (t - lastFPSCheckTime))} FPS`;
+                framesCounter = 0;
+                lastFPSCheckTime = t;
+            }
+
+            if (document.getElementById('cam-auto-rotate').checked) {
+                controls.autoRotate = true;
+                controls.autoRotateSpeed = 0.5;
+            } else {
+                controls.autoRotate = false;
+            }
+            controls.update();
+
+            if (!STATE.paused) {
+                STATE.time += clock.getDelta() * STATE.speed;
+                document.getElementById('stat-time').innerText = STATE.time.toFixed(3);
+
+                if (STATE.mode !== 'implicit') {
+                    executeGeometryGeneration();
+                }
+            }
+            renderer.render(scene, camera);
+        }
+
+        function updateSliderVal(el) {
+            document.getElementById('val-' + el.id.split('-')[1]).innerText = el.value;
+            if (el.id === 'param-res') {
+                STATE.resolution = parseInt(el.value);
+                executeGeometryGeneration();
+            } else if (el.id === 'param-speed') {
+                STATE.speed = parseFloat(el.value);
+            }
+        }
+
+        function updateGeometryScale() {
+            const v = parseFloat(document.getElementById('param-scale').value);
+            document.getElementById('val-scale').innerText = v.toFixed(1);
+            STATE.scale = v;
+            mainGroup.scale.set(v, v, v);
+        }
+
+        function togglePause() {
+            STATE.paused = !STATE.paused;
+            document.getElementById('btn-pause').innerText = STATE.paused ? '▶ Resume' : '⏸ Pause';
+        }
+
+        function resetEngine() {
+            STATE.time = 0; systemTraceBuffer = []; controls.reset();
+            camera.position.set(6, 5, 8); executeGeometryGeneration();
+        }
+
+        function toggleGrid(v) { gridHelper.visible = v; axesHelper.visible = v; }
+        function updateStyle() { STATE.renderStyle = document.getElementById('render-style').value; executeGeometryGeneration(); }
+        function onResizeEvent() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
+
+        function registerHistory(str) {
+            if(STATE.history.includes(str)) return;
+            STATE.history.unshift(str);
+            if(STATE.history.length > 8) STATE.history.pop();
+            const container = document.getElementById('history-container');
+            container.innerHTML = '';
+            STATE.history.forEach(h => {
+                const item = document.createElement('div');
+                item.className = 'history-item';
+                item.innerText = h;
+                container.appendChild(item);
+            });
+        }
+
+        function captureScreenshot() {
+            scene.background = new THREE.Color(0xffffff); renderer.render(scene, camera);
+            const url = renderer.domElement.toDataURL('image/png');
+            scene.background = new THREE.Color(0x050508);
+            const l = document.createElement('a'); l.download = `snapshot_${Date.now()}.png`; l.href = url; l.click();
+        }
+
+        // Removed F space key capture overrides to protect default inputs parsing focus events
+        function setupGlobalHotkeys() {
+            window.addEventListener('keydown', (e) => {
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+                if(e.code === 'Space') { e.preventDefault(); togglePause(); }
+                else if(e.code === 'KeyR') resetEngine();
+                else if(e.code === 'KeyG') { const b = document.getElementById('toggle-grid-vis'); b.checked = !b.checked; toggleGrid(b.checked); }
+                else if(e.code === 'KeyP') captureScreenshot();
+            });
+        }
+    </script>
+</body>
+</html>
